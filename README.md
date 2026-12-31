@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" alt="FxPulse Logo" width="140" />
+  <img src="logo.png" alt="FxPulse Logo" width="140" />
 </p>
 
 <h1 align="center">FxPulse — Live Multi-Currency Converter</h1>
@@ -25,7 +25,7 @@
 - **Tap-to-Switch Base Currency**: Tap any currency row to promote it as the new base currency and edit its amount directly.
 - **Smart Search & Filtering**: Filter 160+ supported currencies instantly by **3-letter ISO code** (e.g., `SGD`, `EUR`, `KRW`) or **country / currency name** (e.g., `Singapore`, `Japan`, `Won`).
 - **Live Rates & Last-Refreshed Timestamp**: Powered by the free, no-key [ExchangeRate-API Open Access](https://open.er-api.com/) endpoint. Displays the exact local time of the most recent sync and provides a one-tap manual refresh button.
-- **VS Code & CLI Ready**: Pre-configured with `.vscode/tasks.json`, `local.properties.example`, and Gradle wrapper scripts so you can build, install, and run straight from VS Code without opening Android Studio.
+- **CLI Ready**: Ships with `local.properties.example`, `run-me-to-build.ps1` and Gradle wrapper scripts so you can build, sign, and install from any terminal without opening Android Studio.
 
 ---
 
@@ -33,11 +33,7 @@
 
 ```text
 FxPulse/
-├── .vscode/
-│   ├── extensions.json           # Recommended VS Code extensions (Kotlin, Gradle)
-│   └── tasks.json                # One-click Build / Install / Logcat tasks
-├── docs/
-│   └── logo.png                  # App brand logo
+├── logo.png                      # App brand logo
 ├── app/
 │   ├── build.gradle.kts          # Module dependencies (Compose, Retrofit, Coroutines)
 │   ├── proguard-rules.pro        # R8/ProGuard keep rules for Retrofit/Gson
@@ -68,14 +64,13 @@ FxPulse/
 
 ---
 
-## Building & Running with VS Code (No Android Studio Required)
+## Building & Running from the Terminal (No Android Studio Required)
 
 ### Prerequisites
 
 1. **JDK 17** installed and available on `PATH` (`java -version`).
 2. **Android SDK** installed locally (e.g., via command-line tools) with `platforms;android-35` and `build-tools;35.0.0`.
 3. **Gradle** (`gradle --version`) — or generate the Gradle wrapper jar once with `gradle wrapper --gradle-version 8.9`.
-4. **VS Code** with the recommended extensions (prompted automatically when you open the folder).
 
 ### Step 1: Point to Your Android SDK
 
@@ -99,7 +94,7 @@ If `gradle/wrapper/gradle-wrapper.jar` is not yet present in your environment, r
 gradle wrapper --gradle-version 8.9
 ```
 
-### Step 3: Build & Install from Terminal (or VS Code Tasks)
+### Step 3: Build & Install from the Terminal
 
 | Action | Command (macOS/Linux) | Command (Windows PowerShell) |
 | :--- | :--- | :--- |
@@ -112,12 +107,6 @@ The compiled debug APK will be located at:
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
-
-In VS Code, press **`Ctrl+Shift+P`** (or **`Cmd+Shift+P`**) → **`Tasks: Run Task`** and choose one of the pre-configured tasks:
-- **Android: Build Debug APK**
-- **Android: Install Debug APK**
-- **Android: Clean Build**
-- **Android: View App Logcat**
 
 ### Step 4: Signed Release Build
 
