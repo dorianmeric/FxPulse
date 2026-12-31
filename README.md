@@ -30,8 +30,6 @@ No ads. No paywall. No account. MIT licensed.
 <p align="center">
   <img src="images/main.png" alt="FxPulse currency converter screen — 1,000 USD converted to EUR, GBP, SGD, JPY and KRW" width="240" />
   &nbsp;
-  <img src="images/reorder.png" alt="Drag to reorder currencies, dashed slot shows the drop position" width="240" />
-  &nbsp;
   <img src="images/typing.png" alt="Typing 1,234,567 with comma grouping and live conversion" width="240" />
   &nbsp;
   <img src="images/search.png" alt="Searching currencies by name and adding them" width="240" />
