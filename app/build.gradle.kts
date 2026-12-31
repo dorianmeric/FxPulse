@@ -1,8 +1,33 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing credentials are read from keystore.properties at the repo root
+// (gitignored) with an environment-variable fallback for CI builds.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(propertyName: String, envName: String): String? =
+    keystoreProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envName)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("storeFile", "FX_KEYSTORE_FILE")?.let { path ->
+    val candidate = rootProject.file(path)
+    if (candidate.exists()) candidate else file(path)
+}
+val releaseStorePassword = signingValue("storePassword", "FX_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "FX_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "FX_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
 android {
     namespace = "com.fxpulse.converter"
@@ -18,6 +43,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                // Enable the full APK Signature Scheme set: v1 (JAR), v2, v3 and v4 (idsig).
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -26,6 +67,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -68,3 +110,12 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+tasks.register("printReleaseSigning") {
+    val apkDir = layout.buildDirectory.dir("outputs/apk/release")
+    doLast {
+        println(if (hasReleaseSigning) "Release signing: ENABLED" else "Release signing: DISABLED (missing keystore.properties / env vars)")
+        println("APK output: ${apkDir.get().asFile}")
+    }
+}
+

@@ -119,6 +119,34 @@ In VS Code, press **`Ctrl+Shift+P`** (or **`Cmd+Shift+P`**) → **`Tasks: Run Ta
 - **Android: Clean Build**
 - **Android: View App Logcat**
 
+### Step 4: Signed Release Build
+
+The release build type is signed with the full APK Signature Scheme set: **v1 (JAR), v2, v3 and v4 (.idsig)**.
+Credentials are read from `keystore.properties` in the repo root (gitignored), with an environment-variable
+fallback (`FX_KEYSTORE_FILE`, `FX_KEYSTORE_PASSWORD`, `FX_KEY_ALIAS`, `FX_KEY_PASSWORD`) for CI.
+
+```powershell
+# 1. Create a release keystore (keystores are gitignored)
+keytool -genkeypair -v -keystore app/release.jks -storetype PKCS12 -alias fxpulse `
+        -keyalg RSA -keysize 2048 -validity 10000
+
+# 2. Copy the template and fill in the credentials
+Copy-Item keystore.properties.example keystore.properties
+
+# 3. Build + sign + verify v1/v2/v3/v4 in one step
+.\build-me.ps1
+```
+
+Outputs:
+```text
+app/build/outputs/apk/release/app-release.apk
+app/build/outputs/apk/release/app-release.apk.idsig   # v4 signature
+```
+
+The script fails loudly if any of the four signature schemes is missing. Plain
+`gradlew assembleRelease` also signs the APK (via `signingConfigs.release`); if
+credentials are absent it still builds, just unsigned.
+
 ---
 
 ## Live Exchange Rate API

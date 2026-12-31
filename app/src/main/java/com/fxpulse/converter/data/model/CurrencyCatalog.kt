@@ -111,7 +111,7 @@ object CurrencyCatalog {
         CurrencyItem("RUB", "Russian Ruble", "Russia", "🇷🇺"),
         CurrencyItem("RWF", "Rwandan Franc", "Rwanda", "🇷🇼"),
         CurrencyItem("SAR", "Saudi Riyal", "Saudi Arabia", "🇸🇦"),
-        CurrencyItem("SBD", "Solomon Islands Dollar", "Solomon Islands", "🇸🇧")
+        CurrencyItem("SBD", "Solomon Islands Dollar", "Solomon Islands", "🇸🇧"),
         CurrencyItem("SCR", "Seychellois Rupee", "Seychelles", "🇸🇨"),
         CurrencyItem("SDG", "Sudanese Pound", "Sudan", "🇸🇩"),
         CurrencyItem("SEK", "Swedish Krona", "Sweden", "🇸🇪"),
