@@ -12,6 +12,8 @@ import com.fxpulse.converter.data.model.CurrencyItem
  * @property rates Latest exchange rates keyed by ISO code, relative to [baseCurrency].
  * @property searchQuery Active filter query matched against country name, currency name, or ISO code.
  * @property lastRefreshDisplay Formatted local timestamp of the most recent successful sync.
+ * @property lastRefreshMillis Epoch millis of the most recent successful sync, used for the live
+ *   "(30s ago)" style relative age in the top bar. Null until the first sync succeeds.
  * @property isLoading True while a live rate fetch is in flight.
  * @property errorMessage Non-null message if the latest refresh failed.
  */
@@ -23,6 +25,7 @@ data class CurrencyUiState(
     val rates: Map<String, Double> = emptyMap(),
     val searchQuery: String = "",
     val lastRefreshDisplay: String = "Not synced yet",
+    val lastRefreshMillis: Long? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null
 ) {

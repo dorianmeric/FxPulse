@@ -5,10 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,8 +58,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -64,7 +71,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -80,19 +87,33 @@ import com.fxpulse.converter.R
 import com.fxpulse.converter.data.model.CurrencyCatalog
 import com.fxpulse.converter.data.model.CurrencyItem
 import com.fxpulse.converter.ui.viewmodel.CurrencyViewModel
+import kotlinx.coroutines.delay
 
 /**
  * Main (and only) screen of the FxPulse app.
  * Displays a top bar with live refresh status, a search bar to add/remove unlimited currencies
  * by country or ISO code, and a vertical list of simultaneously converted currency cards.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CurrencyConverterScreen(
     viewModel: CurrencyViewModel = viewModel()
 ) {
     // Collect the latest immutable UI state reactively from the ViewModel.
     val uiState by viewModel.uiState.collectAsState()
+
+    // Relative age of the last successful refresh, re-computed every second, e.g. "30s ago".
+    val refreshAgeLabel by produceState(initialValue = "", key1 = uiState.lastRefreshMillis) {
+        val refreshedAt = uiState.lastRefreshMillis
+        if (refreshedAt == null) {
+            value = ""
+            return@produceState
+        }
+        while (true) {
+            value = formatRefreshAge(System.currentTimeMillis() - refreshedAt)
+            delay(1_000L)
+        }
+    }
 
     // Controls whether the full searchable currency picker list is expanded beneath the search bar.
     var isSearchExpanded by remember { mutableStateOf(false) }
@@ -106,31 +127,78 @@ fun CurrencyConverterScreen(
     // Vertical offset (px) of the dragged card relative to its current slot in the list.
     val dragOffsetY = remember { mutableFloatStateOf(0f) }
 
-    // Live reorder: whenever the dragged card crosses a neighbour, swap the two entries in the
-    // ViewModel and compensate the drag offset so the card keeps following the finger smoothly.
-    fun onDragDelta(code: String, deltaY: Float) {
-        dragOffsetY.floatValue += deltaY
+    // Viewport-relative top of the dragged card. Tracked independently of the list layout so the
+    // card stays under the finger even when a swap makes the list re-anchor its scroll position.
+    val dragVisualTop = remember { mutableFloatStateOf(0f) }
 
+    // Promote a currency removes it from the scrolling list, which makes LazyColumn re-anchor by
+    // item key and can leave the first row partially scrolled behind the pinned card. Snap to the
+    // top whenever the base currency changes so the list always starts cleanly below the pinned one.
+    LaunchedEffect(uiState.baseCurrency) {
+        listState.scrollToItem(0)
+    }
+
+    // Keep the floating card glued to the finger while the list re-lays out after each swap.
+    LaunchedEffect(draggingCode) {
+        val code = draggingCode ?: return@LaunchedEffect
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == code }?.offset
+        }.collect { slotOffset ->
+            if (slotOffset != null) {
+                dragOffsetY.floatValue = dragVisualTop.floatValue - slotOffset
+            }
+        }
+    }
+
+    fun onDragStart(code: String) {
+        draggingCode = code
+        dragOffsetY.floatValue = 0f
+        dragVisualTop.floatValue = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == code }
+            ?.offset
+            ?.toFloat() ?: 0f
+    }
+
+    // Live reorder: whenever the dragged card crosses a neighbour, swap the two entries in the
+    // ViewModel. Positions are tracked in viewport coordinates and the translation is re-derived
+    // from the current layout slot on every frame, so the card keeps following the finger.
+    fun onDragDelta(code: String, deltaY: Float) {
         val layoutInfo = listState.layoutInfo
         val draggedInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == code } ?: return
-        val draggedCenter = draggedInfo.offset + draggedInfo.size / 2f + dragOffsetY.floatValue
+
+        dragVisualTop.floatValue += deltaY
+        val draggedCenter = dragVisualTop.floatValue + draggedInfo.size / 2f
 
         val targetInfo = layoutInfo.visibleItemsInfo.firstOrNull { info ->
             info.key != code &&
                 draggedCenter >= info.offset &&
                 draggedCenter < info.offset + info.size
-        } ?: return
+        }
 
-        val targetCode = targetInfo.key as? String ?: return
-        val order = viewModel.uiState.value.selectedCodes
-        val fromIndex = order.indexOf(code)
-        val toIndex = order.indexOf(targetCode)
-        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
+        if (targetInfo != null) {
+            val targetCode = targetInfo.key as? String
+            val order = viewModel.uiState.value.selectedCodes
+            val fromIndex = order.indexOf(code)
+            val toIndex = if (targetCode != null) order.indexOf(targetCode) else -1
+            if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+                // LazyColumn re-anchors its scroll position by item key whenever the first visible
+                // item changes, which would shift (and clip) the whole list mid-drag. Capture the
+                // current scroll position and re-request it so the swap leaves the viewport alone.
+                val keepIndex = listState.firstVisibleItemIndex
+                val keepOffset = listState.firstVisibleItemScrollOffset
+                viewModel.moveCurrency(fromIndex, toIndex)
+                listState.requestScrollToItem(keepIndex, keepOffset)
+            }
+        }
 
-        viewModel.moveCurrency(fromIndex, toIndex)
-        // The dragged slot just jumped to the neighbour's position; offset the jump so the card
-        // stays visually where the pointer left it.
-        dragOffsetY.floatValue -= (targetInfo.offset - draggedInfo.offset).toFloat()
+        dragOffsetY.floatValue = dragVisualTop.floatValue - draggedInfo.offset
+    }
+
+    fun onDragEnd(code: String) {
+        if (draggingCode == code) {
+            draggingCode = null
+            dragOffsetY.floatValue = 0f
+        }
     }
 
     Scaffold(
@@ -156,7 +224,11 @@ fun CurrencyConverterScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = uiState.lastRefreshDisplay,
+                                text = if (refreshAgeLabel.isEmpty()) {
+                                    uiState.lastRefreshDisplay
+                                } else {
+                                    "${uiState.lastRefreshDisplay} ($refreshAgeLabel)"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                             )
@@ -207,107 +279,15 @@ fun CurrencyConverterScreen(
                 }
             }
 
-            // Vertical list of all selected currencies converting simultaneously.
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    items = uiState.selectedCodes,
-                    key = { it }
-                ) { code ->
-                    val item = uiState.allCurrencies.find { it.code == code }
-                        ?: CurrencyCatalog.getOrFallback(code)
-                    val isBase = code == uiState.baseCurrency
-                    val isDragging = draggingCode == code
-
-                    CurrencyConversionCard(
-                        item = item,
-                        isBase = isBase,
-                        amountDisplay = if (isBase) uiState.baseAmountInput else viewModel.getFormattedConversion(code),
-                        unitRateLabel = viewModel.getUnitRateLabel(code),
-                        canRemove = uiState.selectedCodes.size > 1,
-                        isDragging = isDragging,
-                        dragOffsetProvider = { if (isDragging) dragOffsetY.floatValue else 0f },
-                        onSelectBase = { viewModel.onBaseCurrencySelected(code) },
-                        onBaseAmountChange = { viewModel.onBaseAmountChanged(it) },
-                        onRemove = { viewModel.toggleCurrencySelection(code) },
-                        onDragStart = {
-                            draggingCode = code
-                            dragOffsetY.floatValue = 0f
-                        },
-                        onDragDelta = { deltaY -> onDragDelta(code, deltaY) },
-                        onDragEnd = {
-                            if (draggingCode == code) {
-                                draggingCode = null
-                                dragOffsetY.floatValue = 0f
-                            }
-                        }
-                    )
-                }
-            }
-
-            // Quick shortcuts that set the base amount to common values.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 4.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Quick set",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
-                )
-                listOf("1", "1000", "1000000").forEach { rawAmount ->
-                    OutlinedButton(
-                        onClick = { viewModel.onBaseAmountChanged(rawAmount) },
-                        modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            text = formatAmountWithCommas(rawAmount),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                }
-            }
-
-            // Summary header (bottom) showing how many currencies are actively converting.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Active Currencies (${uiState.selectedCodes.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Tap to set base • drag to reorder",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
-                )
-            }
-
-            // Expandable search results section: opens upward from the bottom search field.
-            AnimatedVisibility(visible = isSearchExpanded) {
+            if (isSearchExpanded) {
+                // Search mode: the results take over the space above the bottom search field so
+                // the field itself always stays visible above the IME when the keyboard opens.
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp)
+                        .weight(1f)
                         .padding(horizontal = 16.dp)
-                        .padding(bottom = 4.dp),
+                        .padding(top = 8.dp, bottom = 4.dp),
                     shape = RoundedCornerShape(14.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
@@ -325,6 +305,122 @@ fun CurrencyConverterScreen(
                             HorizontalDivider(thickness = 0.5.dp)
                         }
                     }
+                }
+            } else {
+                // Quick shortcuts that set the base amount to common values (top, above the list).
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 8.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Quick set",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                    listOf("1", "10", "100", "1000").forEach { rawAmount ->
+                        OutlinedButton(
+                            onClick = { viewModel.onBaseAmountChanged(rawAmount) },
+                            modifier = Modifier.height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = formatAmountWithCommas(rawAmount),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                // Pinned card for the selected (base) currency. Tapping another currency promotes it
+                // here, and this card stays visible while the rest of the list scrolls.
+                val baseItem = uiState.allCurrencies.find { it.code == uiState.baseCurrency }
+                    ?: CurrencyCatalog.getOrFallback(uiState.baseCurrency)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp)
+                ) {
+                    CurrencyConversionCard(
+                        item = baseItem,
+                        isBase = true,
+                        amountDisplay = uiState.baseAmountInput,
+                        unitRateLabel = viewModel.getUnitRateLabel(uiState.baseCurrency),
+                        canRemove = uiState.selectedCodes.size > 1,
+                        isDragging = false,
+                        dragOffsetProvider = { 0f },
+                        showDragHandle = false,
+                        onSelectBase = {},
+                        onBaseAmountChange = { viewModel.onBaseAmountChanged(it) },
+                        onRemove = { viewModel.toggleCurrencySelection(uiState.baseCurrency) },
+                        onDragStart = {},
+                        onDragDelta = {},
+                        onDragEnd = {}
+                    )
+                }
+
+                // Vertical list of the remaining currencies converting simultaneously.
+                LazyColumn(
+                    state = listState,
+                    // Scrolling is disabled while a card is being dragged so the gesture cannot be
+                    // stolen by the list and the drag math never has to compensate for scrolling.
+                    userScrollEnabled = draggingCode == null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = uiState.selectedCodes.filter { it != uiState.baseCurrency },
+                        key = { it }
+                    ) { code ->
+                        val item = uiState.allCurrencies.find { it.code == code }
+                            ?: CurrencyCatalog.getOrFallback(code)
+                        val isDragging = draggingCode == code
+
+                        CurrencyConversionCard(
+                            item = item,
+                            isBase = false,
+                            amountDisplay = viewModel.getFormattedConversion(code),
+                            unitRateLabel = viewModel.getUnitRateLabel(code),
+                            canRemove = uiState.selectedCodes.size > 1,
+                            isDragging = isDragging,
+                            dragOffsetProvider = { if (isDragging) dragOffsetY.floatValue else 0f },
+                            onSelectBase = { viewModel.onBaseCurrencySelected(code) },
+                            onBaseAmountChange = { viewModel.onBaseAmountChanged(it) },
+                            onRemove = { viewModel.toggleCurrencySelection(code) },
+                            onDragStart = { onDragStart(code) },
+                            onDragDelta = { deltaY -> onDragDelta(code, deltaY) },
+                            onDragEnd = { onDragEnd(code) }
+                        )
+                    }
+                }
+
+                // Summary header (bottom) showing how many currencies are actively converting.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Active Currencies (${uiState.selectedCodes.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Tap to set base • drag to reorder",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+                    )
                 }
             }
 
@@ -416,6 +512,7 @@ private fun CurrencyConversionCard(
     canRemove: Boolean,
     isDragging: Boolean,
     dragOffsetProvider: () -> Float,
+    showDragHandle: Boolean = true,
     onSelectBase: () -> Unit,
     onBaseAmountChange: (String) -> Unit,
     onRemove: () -> Unit,
@@ -438,10 +535,15 @@ private fun CurrencyConversionCard(
         // Dotted/dashed empty spot showing where the dragged currency will end up.
         if (isDragging) {
             val dashColor = MaterialTheme.colorScheme.secondary
+            val placeholderFill = lerp(
+                MaterialTheme.colorScheme.background,
+                MaterialTheme.colorScheme.secondaryContainer,
+                0.2f
+            )
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f), shape)
+                    .background(placeholderFill, shape)
                     .drawBehind {
                         drawRoundRect(
                             color = dashColor,
@@ -464,7 +566,14 @@ private fun CurrencyConversionCard(
             border = border,
             colors = CardDefaults.cardColors(
                 containerColor = if (isBase) {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+                    // Opaque blend of the emerald container over the background: a translucent
+                    // container colour makes the elevation shadow bleed through and paint a
+                    // visible rectangle around the card's content.
+                    lerp(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.secondaryContainer,
+                        0.25f
+                    )
                 } else {
                     MaterialTheme.colorScheme.surface
                 }
@@ -478,31 +587,37 @@ private fun CurrencyConversionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Drag handle: press and drag to re-order the active currencies.
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .pointerInput(item.code) {
-                            detectDragGestures(
-                                onDragStart = { onDragStart() },
-                                onDragEnd = { onDragEnd() },
-                                onDragCancel = { onDragEnd() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    onDragDelta(dragAmount.y)
-                                }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DragHandle,
-                        contentDescription = "Drag ${item.code} to reorder",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                // Hidden on the pinned base card, which cannot be re-ordered.
+                if (showDragHandle) {
+                    val currentOnDragStart by rememberUpdatedState(onDragStart)
+                    val currentOnDragDelta by rememberUpdatedState(onDragDelta)
+                    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+                    val dragState = rememberDraggableState { delta -> currentOnDragDelta(delta) }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            // startDragImmediately claims the gesture on touch-down so the surrounding
+                            // LazyColumn never starts scrolling instead of the drag.
+                            .draggable(
+                                state = dragState,
+                                orientation = Orientation.Vertical,
+                                startDragImmediately = true,
+                                onDragStarted = { currentOnDragStart() },
+                                onDragStopped = { currentOnDragEnd() }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DragHandle,
+                            contentDescription = "Drag ${item.code} to reorder",
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
                 Text(text = item.flag, fontSize = 28.sp)
                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -611,21 +726,21 @@ private fun AmountInputField(
             textAlign = TextAlign.End
         ),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        decorationBox = { innerTextField ->
-            Box(
-                modifier = Modifier
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                innerTextField()
-            }
-        }
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
     )
+}
+
+/**
+ * Formats the age of the last refresh using only its highest unit: seconds, minutes, hours or days.
+ */
+private fun formatRefreshAge(ageMillis: Long): String {
+    val totalSeconds = ageMillis.coerceAtLeast(0L) / 1000L
+    return when {
+        totalSeconds < 60L -> "${totalSeconds}s ago"
+        totalSeconds < 3600L -> "${totalSeconds / 60L}min ago"
+        totalSeconds < 86_400L -> "${totalSeconds / 3600L}h ago"
+        else -> "${totalSeconds / 86_400L}d ago"
+    }
 }
 
 /**

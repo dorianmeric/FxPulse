@@ -66,12 +66,9 @@ class CurrencyViewModel(
         // Ignore redundant taps on the already-active base currency.
         if (newBaseCode == current.baseCurrency) return
 
-        // Ensure the chosen currency is included in the selected list.
-        val updatedSelected = if (current.selectedCodes.contains(newBaseCode)) {
-            current.selectedCodes
-        } else {
-            listOf(newBaseCode) + current.selectedCodes
-        }
+        // Ensure the chosen currency is included in the selected list and promote it to the top
+        // so the selected currency always leads the list (and is rendered pinned above it).
+        val updatedSelected = listOf(newBaseCode) + current.selectedCodes.filter { it != newBaseCode }
 
         // Convert the existing numeric amount into the new base currency so values stay continuous.
         val factorFromOldBase = current.rates[newBaseCode] ?: 1.0
@@ -127,9 +124,15 @@ class CurrencyViewModel(
                 // Keep at least one currency selected at all times.
                 if (currentList.size <= 1) return@update state
                 currentList.remove(code)
-                // If the removed currency was the base, promote the first remaining item as base.
-                val nextBase = if (state.baseCurrency == code) currentList.first() else state.baseCurrency
-                state.copy(selectedCodes = currentList, baseCurrency = nextBase)
+                // If the removed currency was the base, promote the first remaining item as base
+                // and keep it at the top of the list.
+                if (state.baseCurrency == code) {
+                    val nextBase = currentList.first()
+                    val reordered = listOf(nextBase) + currentList.drop(1)
+                    state.copy(selectedCodes = reordered, baseCurrency = nextBase)
+                } else {
+                    state.copy(selectedCodes = currentList)
+                }
             } else {
                 // Append the newly selected currency with no upper limit.
                 currentList.add(code)
@@ -163,6 +166,7 @@ class CurrencyViewModel(
                         allCurrencies = mergedCatalog,
                         rates = response.rates,
                         lastRefreshDisplay = "Updated $localTime",
+                        lastRefreshMillis = System.currentTimeMillis(),
                         isLoading = false,
                         errorMessage = null
                     )
