@@ -1,0 +1,138 @@
+<p align="center">
+  <img src="docs/logo.png" alt="FxPulse Logo" width="140" />
+</p>
+
+<h1 align="center">FxPulse — Live Multi-Currency Converter</h1>
+
+<p align="center">
+  A clean, single-screen Android app written in <strong>Kotlin</strong> and <strong>Jetpack Compose</strong> that lets you select an unlimited number of world currencies and convert any amount across all of them simultaneously with live exchange rates.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
+  <img src="https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Min SDK" />
+  <img src="https://img.shields.io/badge/Target%20SDK-35-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Target SDK" />
+  <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
+</p>
+
+---
+
+## Features
+
+- **Unlimited Currency Selection**: Add and track 1, 10, 50, or 100+ currencies at the same time—no artificial cap.
+- **Simultaneous Live Conversion**: Type an amount in any active base currency and watch every selected currency recalculate instantaneously.
+- **Tap-to-Switch Base Currency**: Tap any currency row to promote it as the new base currency and edit its amount directly.
+- **Smart Search & Filtering**: Filter 160+ supported currencies instantly by **3-letter ISO code** (e.g., `SGD`, `EUR`, `KRW`) or **country / currency name** (e.g., `Singapore`, `Japan`, `Won`).
+- **Live Rates & Last-Refreshed Timestamp**: Powered by the free, no-key [ExchangeRate-API Open Access](https://open.er-api.com/) endpoint. Displays the exact local time of the most recent sync and provides a one-tap manual refresh button.
+- **VS Code & CLI Ready**: Pre-configured with `.vscode/tasks.json`, `local.properties.example`, and Gradle wrapper scripts so you can build, install, and run straight from VS Code without opening Android Studio.
+
+---
+
+## Architecture Overview
+
+```text
+FxPulse/
+├── .vscode/
+│   ├── extensions.json           # Recommended VS Code extensions (Kotlin, Gradle)
+│   └── tasks.json                # One-click Build / Install / Logcat tasks
+├── docs/
+│   └── logo.png                  # App brand logo
+├── app/
+│   ├── build.gradle.kts          # Module dependencies (Compose, Retrofit, Coroutines)
+│   ├── proguard-rules.pro        # R8/ProGuard keep rules for Retrofit/Gson
+│   └── src/main/
+│       ├── AndroidManifest.xml   # INTERNET permission & launcher configuration
+│       ├── java/com/fxpulse/converter/
+│       │   ├── MainActivity.kt               # Edge-to-edge Compose host
+│       │   ├── data/
+│       │   │   ├── api/ExchangeRateApiService.kt   # Retrofit interface
+│       │   │   ├── api/RetrofitClient.kt           # Lazy OkHttp/Retrofit singleton
+│       │   │   ├── model/CurrencyItem.kt           # Currency metadata model
+│       │   │   ├── model/CurrencyCatalog.kt        # 160+ ISO currency catalog + flags
+│       │   │   ├── model/ExchangeRateResponse.kt   # JSON API response schema
+│       │   │   └── repository/CurrencyRepository.kt# Network layer wrapper
+│       │   └── ui/
+│       │       ├── theme/Theme.kt                  # Material 3 Navy & Emerald palette
+│       │       ├── viewmodel/CurrencyUiState.kt    # Immutable UI state snapshot
+│       │       ├── viewmodel/CurrencyViewModel.kt  # StateFlow & conversion math
+│       │       └── screens/CurrencyConverterScreen.kt # Single-screen Compose UI
+│       └── res/
+│           ├── mipmap-*/ic_launcher*.png           # Pre-generated launcher icons
+│           └── values/                             # Strings & base XML theme
+├── build.gradle.kts              # Top-level Gradle plugins
+├── settings.gradle.kts           # Project name & repositories
+├── gradle.properties             # JVM & AndroidX build flags
+└── local.properties.example      # Template pointing to your Android SDK
+```
+
+---
+
+## Building & Running with VS Code (No Android Studio Required)
+
+### Prerequisites
+
+1. **JDK 17** installed and available on `PATH` (`java -version`).
+2. **Android SDK** installed locally (e.g., via command-line tools) with `platforms;android-35` and `build-tools;35.0.0`.
+3. **Gradle** (`gradle --version`) — or generate the Gradle wrapper jar once with `gradle wrapper --gradle-version 8.9`.
+4. **VS Code** with the recommended extensions (prompted automatically when you open the folder).
+
+### Step 1: Point to Your Android SDK
+
+Copy `local.properties.example` to `local.properties` and set `sdk.dir` to the path where your Android SDK lives:
+
+```properties
+# Windows (escape backslashes)
+sdk.dir=C:\Users\YourName\AppData\Local\Android\Sdk
+
+# macOS / Linux
+sdk.dir=/Users/YourName/Library/Android/sdk
+```
+
+*(Alternatively, set the `ANDROID_HOME` environment variable globally and Gradle will detect it automatically.)*
+
+### Step 2: Bootstrap Gradle Wrapper (First Time Only)
+
+If `gradle/wrapper/gradle-wrapper.jar` is not yet present in your environment, run once from the project root:
+
+```bash
+gradle wrapper --gradle-version 8.9
+```
+
+### Step 3: Build & Install from Terminal (or VS Code Tasks)
+
+| Action | Command (macOS/Linux) | Command (Windows PowerShell) |
+| :--- | :--- | :--- |
+| **Build Debug APK** | `./gradlew assembleDebug` | `.\gradlew.bat assembleDebug` |
+| **Install to Device/Emulator** | `./gradlew installDebug` | `.\gradlew.bat installDebug` |
+| **Launch App via ADB** | `adb shell am start -n com.fxpulse.converter/.MainActivity` | `adb shell am start -n com.fxpulse.converter/.MainActivity` |
+| **Build Release APK** | `./gradlew assembleRelease` | `.\gradlew.bat assembleRelease` |
+
+The compiled debug APK will be located at:
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+In VS Code, press **`Ctrl+Shift+P`** (or **`Cmd+Shift+P`**) → **`Tasks: Run Task`** and choose one of the pre-configured tasks:
+- **Android: Build Debug APK**
+- **Android: Install Debug APK**
+- **Android: Clean Build**
+- **Android: View App Logcat**
+
+---
+
+## Live Exchange Rate API
+
+This app uses the free public endpoint from [ExchangeRate-API](https://open.er-api.com/):
+
+```http
+GET https://open.er-api.com/v6/latest/{BASE_CURRENCY_ISO}
+```
+
+No API key or billing account is required. Rates are fetched in JSON format with UTC update timestamps, which are automatically converted and displayed in the device's local timezone.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
