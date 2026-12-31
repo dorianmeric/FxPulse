@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -69,14 +72,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -135,6 +142,8 @@ fun CurrencyConverterScreen(
 
     // Lets the clear (X) button on the base card put the caret straight back into the amount field.
     val baseAmountFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     // Promote a currency removes it from the scrolling list, which makes LazyColumn re-anchor by
     // item key and can leave the first row partially scrolled behind the pinned card. Snap to the
@@ -364,10 +373,12 @@ fun CurrencyConverterScreen(
                         onSelectBase = {},
                         onBaseAmountChange = { viewModel.onBaseAmountChanged(it) },
                         // On the base card the X clears the amount instead of removing the currency,
-                        // and leaves the caret in the field so typing can continue right away.
+                        // then re-enters active editing: focus the field and bring the keyboard up.
                         onRemove = {
                             viewModel.onBaseAmountChanged("")
+                            focusManager.clearFocus()
                             baseAmountFocusRequester.requestFocus()
+                            keyboardController?.show()
                         },
                         onDragStart = {},
                         onDragDelta = {},
@@ -701,6 +712,7 @@ private fun CurrencyConversionCard(
  * height as the read-only amounts of the other cards (selecting a currency must not
  * change the card's height).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AmountInputField(
     rawValue: String,
@@ -710,6 +722,17 @@ private fun AmountInputField(
 ) {
     val formatted = formatAmountWithCommas(rawValue)
     var fieldValue by remember { mutableStateOf(TextFieldValue(formatted, TextRange(formatted.length))) }
+    val focusManager = LocalFocusManager.current
+
+    // The caret should only blink while the user is actually editing, i.e. while the keyboard is up.
+    // Focus can outlive the keyboard (e.g. after dismissing it with Back), which would otherwise
+    // leave a blinking caret sitting in the field.
+    val isEditing = WindowInsets.isImeVisible
+
+    // When the keyboard goes away, drop focus as well so the cursor handle does not linger.
+    LaunchedEffect(isEditing) {
+        if (!isEditing) focusManager.clearFocus()
+    }
 
     // Adopt values set from outside the field (shortcut buttons, base switch, recalculation).
     LaunchedEffect(formatted) {
@@ -740,8 +763,14 @@ private fun AmountInputField(
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End
         ),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Decimal,
+            imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        cursorBrush = SolidColor(
+            if (isEditing) MaterialTheme.colorScheme.primary else Color.Transparent
+        )
     )
 }
 
