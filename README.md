@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="images/logo.png" alt="FxPulse logo — free open source currency converter app for Android" width="140" />
+  <img src="images/logo.png" alt="FxPulse logo - free open source currency converter app for Android" width="140" />
 </p>
 
-<h1 align="center">FxPulse — Free Currency Converter for Android</h1>
+<h1 align="center">FxPulse - Free Currency Converter for Android</h1>
 
 <p align="center">
   <strong>Convert between 160+ currencies at once, with live exchange rates.</strong><br/>
@@ -28,7 +28,7 @@ No ads. No paywall. No account. MIT licensed.
 ## Screenshots
 
 <p align="center">
-  <img src="images/main.png" alt="FxPulse currency converter screen — 1,000 USD converted to EUR, GBP, SGD, JPY and KRW" width="240" />
+  <img src="images/main.png" alt="FxPulse currency converter screen - 1,000 USD converted to EUR, GBP, SGD, JPY and KRW" width="240" />
   &nbsp;
   <img src="images/typing.png" alt="Typing 1,234,567 with comma grouping and live conversion" width="240" />
   &nbsp;
