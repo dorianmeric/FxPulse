@@ -4,6 +4,9 @@
     <!-- Required for fetching live foreign exchange rates -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Used to check that a connection is available before an automatic refresh -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

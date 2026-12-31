@@ -91,6 +91,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fxpulse.converter.R
 import com.fxpulse.converter.data.model.CurrencyCatalog
@@ -110,6 +113,18 @@ fun CurrencyConverterScreen(
 ) {
     // Collect the latest immutable UI state reactively from the ViewModel.
     val uiState by viewModel.uiState.collectAsState()
+
+    // While the app is open (foreground), check once a minute and auto-refresh when the last
+    // successful sync is more than an hour old. The check also runs right away on open/resume.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.refreshRatesIfStale()
+                delay(60_000L)
+            }
+        }
+    }
 
     // Relative age of the last successful refresh, re-computed every second, e.g. "30s ago".
     val refreshAgeLabel by produceState(initialValue = "", key1 = uiState.lastRefreshMillis) {

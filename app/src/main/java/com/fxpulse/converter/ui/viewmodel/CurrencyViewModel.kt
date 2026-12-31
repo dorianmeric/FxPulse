@@ -1,9 +1,14 @@
 package com.fxpulse.converter.ui.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fxpulse.converter.data.model.CurrencyCatalog
 import com.fxpulse.converter.data.repository.CurrencyRepository
+import com.fxpulse.converter.data.repository.RateCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,9 +24,16 @@ import java.util.Locale
  * Performs live rate fetching, unlimited currency selection, search filtering,
  * and simultaneous cross-rate conversion across all selected currencies.
  */
-class CurrencyViewModel(
-    private val repository: CurrencyRepository = CurrencyRepository()
-) : ViewModel() {
+class CurrencyViewModel @JvmOverloads constructor(
+    application: Application,
+    private val repository: CurrencyRepository = CurrencyRepository(),
+    private val rateCache: RateCache = RateCache(application)
+) : AndroidViewModel(application) {
+
+    companion object {
+        /** Rates older than this are refreshed automatically while the app is open. */
+        const val AUTO_REFRESH_AFTER_MILLIS: Long = 60L * 60L * 1000L
+    }
 
     // Private mutable backing flow; exposed publicly as read-only StateFlow.
     private val _uiState = MutableStateFlow(
@@ -35,9 +47,80 @@ class CurrencyViewModel(
     private val amountFormatter = DecimalFormat("#,##0.##")
 
     init {
-        // Trigger an initial live rate sync immediately when the screen loads.
-        refreshRates()
+        // Show the last saved rates straight away (works offline), then refresh if they are stale.
+        restoreCachedRates()
+        refreshRatesIfStale()
     }
+
+    /**
+     * Refreshes the rates only when there is no data yet or when the last successful sync is older
+     * than [AUTO_REFRESH_AFTER_MILLIS] (1 hour).
+     * Called when the app opens/resumes and then periodically while it stays in the foreground.
+     *
+     * This is a background top-up: it only runs when the device actually has a working connection
+     * and any failure stays silent, so the user is never nagged by automatic refreshes.
+     */
+    fun refreshRatesIfStale(nowMillis: Long = System.currentTimeMillis()) {
+        val state = _uiState.value
+        if (state.isLoading) return
+        val lastRefresh = state.lastRefreshMillis
+        val isStale = lastRefresh == null || nowMillis - lastRefresh >= AUTO_REFRESH_AFTER_MILLIS
+        if (!isStale) return
+        if (!hasInternetConnection()) return
+        refreshRates(silent = true)
+    }
+
+    /**
+     * True when the device has an active network with validated internet access.
+     */
+    private fun hasInternetConnection(): Boolean {
+        val connectivityManager = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /**
+     * Loads the last successful rate snapshot from disk so the converter has data even when the
+     * app starts without a connection.
+     */
+    private fun restoreCachedRates() {
+        val snapshot = rateCache.load() ?: return
+        _uiState.update { state ->
+            val restoredRates = reAnchorRates(snapshot.base, state.baseCurrency, snapshot.rates)
+            if (restoredRates.isEmpty()) return@update state
+            val mergedCatalog = restoredRates.keys
+                .map { code -> CurrencyCatalog.getOrFallback(code) }
+                .sortedBy { it.code }
+            state.copy(
+                allCurrencies = mergedCatalog,
+                rates = restoredRates,
+                lastRefreshDisplay = "Updated ${formatTimestamp(snapshot.savedAtMillis)}",
+                lastRefreshMillis = snapshot.savedAtMillis
+            )
+        }
+    }
+
+    /**
+     * Converts a rate map quoted against [fromBase] so it is quoted against [toBase].
+     * Returns an empty map when the conversion is not possible.
+     */
+    private fun reAnchorRates(
+        fromBase: String,
+        toBase: String,
+        rates: Map<String, Double>
+    ): Map<String, Double> {
+        if (rates.isEmpty()) return emptyMap()
+        if (fromBase.equals(toBase, ignoreCase = true)) return rates
+        val factor = rates[toBase.uppercase()] ?: return emptyMap()
+        if (!factor.isFinite() || factor <= 0.0) return emptyMap()
+        return rates.mapValues { (_, rate) -> rate / factor }
+    }
+
+    private fun formatTimestamp(millis: Long): String =
+        SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(millis))
 
     /**
      * Updates the user's search query for filtering currencies by country name or ISO code.
@@ -142,40 +225,64 @@ class CurrencyViewModel(
     }
 
     /**
+     * User-triggered refresh (refresh button). Errors are reported in the UI.
+     */
+    fun refreshRates() = refreshRates(silent = false)
+
+    /**
      * Fetches fresh exchange rates from the live API for the current base currency.
      * Merges any newly discovered ISO codes from the API into the searchable catalog.
+     *
+     * @param silent when true, a failed fetch keeps the last good rates without showing an error.
      */
-    fun refreshRates() {
-        val base = _uiState.value.baseCurrency
+    private fun refreshRates(silent: Boolean) {
+        val requestedBase = _uiState.value.baseCurrency
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
-            val result = repository.fetchRates(base)
+            val result = repository.fetchRates(requestedBase)
             result.onSuccess { response ->
                 // Build a complete sorted currency catalog combining curated metadata with live API codes.
                 val mergedCatalog = response.rates.keys
                     .map { code -> CurrencyCatalog.getOrFallback(code) }
                     .sortedBy { it.code }
 
-                // Format the device's current local time so the user clearly knows when data was refreshed.
-                val localTime = SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault())
-                    .format(Date())
+                val refreshedAt = System.currentTimeMillis()
+                // Remember the last good snapshot so a later failure (or an offline start) can fall
+                // back to it.
+                rateCache.save(response.baseCode.uppercase(), response.rates, refreshedAt)
 
                 _uiState.update { state ->
+                    // The user may have switched the base currency while the request was in flight.
+                    val ratesForCurrentBase = reAnchorRates(
+                        fromBase = response.baseCode,
+                        toBase = state.baseCurrency,
+                        rates = response.rates
+                    )
                     state.copy(
                         allCurrencies = mergedCatalog,
-                        rates = response.rates,
-                        lastRefreshDisplay = "Updated $localTime",
-                        lastRefreshMillis = System.currentTimeMillis(),
+                        rates = ratesForCurrentBase.ifEmpty { state.rates },
+                        lastRefreshDisplay = "Updated ${formatTimestamp(refreshedAt)}",
+                        lastRefreshMillis = refreshedAt,
                         isLoading = false,
                         errorMessage = null
                     )
                 }
             }.onFailure { throwable ->
+                // Keep the last good rates and only surface the error for user-triggered refreshes.
                 _uiState.update { state ->
+                    val hasRates = state.rates.isNotEmpty()
                     state.copy(
                         isLoading = false,
-                        errorMessage = "Refresh failed: ${throwable.localizedMessage ?: "Check internet connection"}"
+                        errorMessage = if (silent) {
+                            state.errorMessage
+                        } else {
+                            buildString {
+                                append("Refresh failed: ")
+                                append(throwable.localizedMessage ?: "Check internet connection")
+                                if (hasRates) append(" \u2014 showing last saved rates")
+                            }
+                        }
                     )
                 }
             }
