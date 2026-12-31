@@ -5,4 +5,4 @@
 # macOS / Linux example:
 # sdk.dir=/home/yourname/Android/Sdk
 
-sdk.dir=/path/to/your/android/sdk
+sdk.dir=C:/P/Android-CLI # or /path/to/your/android/sdk
