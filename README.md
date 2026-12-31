@@ -133,19 +133,20 @@ keytool -genkeypair -v -keystore app/release.jks -storetype PKCS12 -alias fxpuls
 # 2. Copy the template and fill in the credentials
 Copy-Item keystore.properties.example keystore.properties
 
-# 3. Build + sign + verify v1/v2/v3/v4 in one step
-.\build-me.ps1
+# 3. Build + sign + verify v1/v2/v3/v4, then move the APK to the repo root
+.\run-me-to-build.ps1
 ```
 
-Outputs:
+Outputs (versionName taken from `app/build.gradle.kts`):
 ```text
-app/build/outputs/apk/release/app-release.apk
-app/build/outputs/apk/release/app-release.apk.idsig   # v4 signature
+fxpulse-android-1.0.0.apk          # signed release APK in the repo root
+fxpulse-android-1.0.0.apk.idsig    # v4 signature
 ```
 
 The script fails loudly if any of the four signature schemes is missing. Plain
 `gradlew assembleRelease` also signs the APK (via `signingConfigs.release`); if
-credentials are absent it still builds, just unsigned.
+credentials are absent it still builds, just unsigned, and leaves it at
+`app/build/outputs/apk/release/app-release.apk`.
 
 ---
 

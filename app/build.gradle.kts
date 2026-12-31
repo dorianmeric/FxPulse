@@ -111,11 +111,3 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-tasks.register("printReleaseSigning") {
-    val apkDir = layout.buildDirectory.dir("outputs/apk/release")
-    doLast {
-        println(if (hasReleaseSigning) "Release signing: ENABLED" else "Release signing: DISABLED (missing keystore.properties / env vars)")
-        println("APK output: ${apkDir.get().asFile}")
-    }
-}
-

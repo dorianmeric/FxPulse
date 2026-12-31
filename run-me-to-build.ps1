@@ -13,11 +13,13 @@
          (v1 + v2 + v3 + v4 enabled).
       3. If the v4 signature sidecar (.idsig) was not emitted, re-signs the APK
          in place with apksigner enabling all four schemes.
-      4. Verifies that v1, v2, v3 and v4 signatures are all present before
-         reporting success.
+      4. Moves the signed APK (and its .idsig) to the repo root, renamed to
+         fxpulse-android-<versionName>.apk.
+      5. Verifies that v1, v2, v3 and v4 signatures are all present on that final
+         artifact before reporting success.
 
 .EXAMPLE
-    .\build-me.ps1
+    .\run-me-to-build.ps1
 #>
 [CmdletBinding()]
 param(
@@ -170,7 +172,25 @@ if (-not (Test-Path -LiteralPath $idsigPath)) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Verify every signature scheme
+# 4. Move the signed APK to the repo root as fxpulse-android-<version>.apk
+# ---------------------------------------------------------------------------
+$buildGradlePath = Join-Path $PSScriptRoot 'app\build.gradle.kts'
+$versionMatch = Select-String -Path $buildGradlePath -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $versionMatch) { throw "Could not read versionName from $buildGradlePath" }
+$versionName = $versionMatch.Matches[0].Groups[1].Value.Trim()
+if (-not $versionName) { throw "versionName in $buildGradlePath is empty" }
+
+$finalApkPath = Join-Path $PSScriptRoot "fxpulse-android-$versionName.apk"
+$finalIdsigPath = "$finalApkPath.idsig"
+
+Move-Item -LiteralPath $apkPath -Destination $finalApkPath -Force
+Move-Item -LiteralPath $idsigPath -Destination $finalIdsigPath -Force
+
+$apkPath = $finalApkPath
+$idsigPath = $finalIdsigPath
+
+# ---------------------------------------------------------------------------
+# 5. Verify every signature scheme on the final artifact
 # ---------------------------------------------------------------------------
 # v1 is only exercised for API 23 and below, so verify it against an explicit SDK range.
 $v1Report = Invoke-ApkSigner -SignerArguments @('verify', '--verbose', '--min-sdk-version', '21', '--max-sdk-version', '23', $apkPath)
@@ -195,6 +215,7 @@ $idsigInfo = Get-Item -LiteralPath $idsigPath
 
 Write-Host ''
 Write-Host 'BUILD + SIGNING SUCCESSFUL' -ForegroundColor Green
+Write-Host "  Version      : $versionName"
 Write-Host "  APK          : $($apkInfo.FullName) ($([math]::Round($apkInfo.Length / 1MB, 2)) MB)"
 Write-Host "  v4 idsig     : $($idsigInfo.FullName) ($($idsigInfo.Length) bytes)"
 Write-Host "  Signature v1 : $hasV1"

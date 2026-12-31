@@ -13,3 +13,5 @@
 /keystore.properties
 .vscode/
 .kotlin/
+/*.apk
+/*.idsig
