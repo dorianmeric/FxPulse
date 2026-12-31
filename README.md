@@ -20,7 +20,7 @@
 ---
 
 FxPulse is a free, open source **currency converter** and **FX converter** for Android.
-It's a multi-currency calculator: choose as many currencies as you like, type one amount, and see every conversion at the same time.
+It's built for **money conversion** and **foreign exchange conversion**: choose as many currencies as you like, type one amount, and see every result at once.
 Exchange rates are live. Refresh with one tap.
 
 No ads. No paywall. No account. MIT licensed.
@@ -38,7 +38,7 @@ No ads. No paywall. No account. MIT licensed.
 ## Features
 
 - **Many currencies at once.** Convert one amount across 2, 10 or 150 currencies. No limit.
-- **Live exchange rates.** With the last update time and its age, like `(30s ago)`.
+- **Live exchange rate data.** From a public exchange-rate feed, with the last update time and its age, like `(30s ago)`.
 - **Any currency can be the base.** Tap a row. It moves to the pinned card at the top and stays visible while you scroll.
 - **Drag to reorder.** Grab the handle. The list moves as you drag. A dashed slot shows where the row will land.
 - **Fast amount entry.** Commas while you type. Quick-set buttons for 1, 10, 100 and 1,000. Results rounded to 2 decimals.
