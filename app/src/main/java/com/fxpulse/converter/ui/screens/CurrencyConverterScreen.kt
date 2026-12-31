@@ -66,6 +66,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -130,6 +132,9 @@ fun CurrencyConverterScreen(
     // Viewport-relative top of the dragged card. Tracked independently of the list layout so the
     // card stays under the finger even when a swap makes the list re-anchor its scroll position.
     val dragVisualTop = remember { mutableFloatStateOf(0f) }
+
+    // Lets the clear (X) button on the base card put the caret straight back into the amount field.
+    val baseAmountFocusRequester = remember { FocusRequester() }
 
     // Promote a currency removes it from the scrolling list, which makes LazyColumn re-anchor by
     // item key and can leave the first row partially scrolled behind the pinned card. Snap to the
@@ -351,13 +356,19 @@ fun CurrencyConverterScreen(
                         isBase = true,
                         amountDisplay = uiState.baseAmountInput,
                         unitRateLabel = viewModel.getUnitRateLabel(uiState.baseCurrency),
-                        canRemove = uiState.selectedCodes.size > 1,
+                        canRemove = true,
                         isDragging = false,
                         dragOffsetProvider = { 0f },
                         showDragHandle = false,
+                        amountFocusRequester = baseAmountFocusRequester,
                         onSelectBase = {},
                         onBaseAmountChange = { viewModel.onBaseAmountChanged(it) },
-                        onRemove = { viewModel.toggleCurrencySelection(uiState.baseCurrency) },
+                        // On the base card the X clears the amount instead of removing the currency,
+                        // and leaves the caret in the field so typing can continue right away.
+                        onRemove = {
+                            viewModel.onBaseAmountChanged("")
+                            baseAmountFocusRequester.requestFocus()
+                        },
                         onDragStart = {},
                         onDragDelta = {},
                         onDragEnd = {}
@@ -513,6 +524,7 @@ private fun CurrencyConversionCard(
     isDragging: Boolean,
     dragOffsetProvider: () -> Float,
     showDragHandle: Boolean = true,
+    amountFocusRequester: FocusRequester? = null,
     onSelectBase: () -> Unit,
     onBaseAmountChange: (String) -> Unit,
     onRemove: () -> Unit,
@@ -583,7 +595,8 @@ private fun CurrencyConversionCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 6.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+                    // Half-height vertical padding keeps each currency row compact.
+                    .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Drag handle: press and drag to re-order the active currencies.
@@ -645,6 +658,7 @@ private fun CurrencyConversionCard(
                     AmountInputField(
                         rawValue = amountDisplay,
                         onRawValueChange = onBaseAmountChange,
+                        focusRequester = amountFocusRequester,
                         modifier = Modifier.width(132.dp)
                     )
                 } else {
@@ -668,7 +682,7 @@ private fun CurrencyConversionCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Remove ${item.code}",
+                            contentDescription = if (isBase) "Clear amount" else "Remove ${item.code}",
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -691,6 +705,7 @@ private fun CurrencyConversionCard(
 private fun AmountInputField(
     rawValue: String,
     onRawValueChange: (String) -> Unit,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val formatted = formatAmountWithCommas(rawValue)
@@ -718,7 +733,7 @@ private fun AmountInputField(
             )
             if (raw != rawValue) onRawValueChange(raw)
         },
-        modifier = modifier,
+        modifier = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier,
         singleLine = true,
         textStyle = MaterialTheme.typography.titleLarge.copy(
             fontWeight = FontWeight.SemiBold,
