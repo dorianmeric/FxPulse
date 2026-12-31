@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.png" alt="FxPulse Logo" width="140" />
+  <img src="images/logo.png" alt="FxPulse Logo" width="140" />
 </p>
 
 <h1 align="center">FxPulse — Live Multi-Currency Converter</h1>
@@ -22,10 +22,30 @@
 
 - **Unlimited Currency Selection**: Add and track 1, 10, 50, or 100+ currencies at the same time—no artificial cap.
 - **Simultaneous Live Conversion**: Type an amount in any active base currency and watch every selected currency recalculate instantaneously.
-- **Tap-to-Switch Base Currency**: Tap any currency row to promote it as the new base currency and edit its amount directly.
+- **Tap-to-Switch Base Currency**: Tap any currency row to promote it as the new base currency — it jumps to the pinned card at the top, which stays visible while you scroll the rest of the list.
+- **Drag to Re-order**: Press and drag the handle on any row to re-order the active currencies. The list re-orders live while dragging, and a dashed empty slot shows exactly where the currency will land.
 - **Smart Search & Filtering**: Filter 160+ supported currencies instantly by **3-letter ISO code** (e.g., `SGD`, `EUR`, `KRW`) or **country / currency name** (e.g., `Singapore`, `Japan`, `Won`).
-- **Live Rates & Last-Refreshed Timestamp**: Powered by the free, no-key [ExchangeRate-API Open Access](https://open.er-api.com/) endpoint. Displays the exact local time of the most recent sync and provides a one-tap manual refresh button.
+- **Comma-Grouped Input & Quick Set**: Amounts are grouped with thousands separators while you type, and one-tap shortcuts set the base amount to 1, 10, 100 or 1,000.
+- **Live Rates & Last-Refreshed Timestamp**: Powered by the free, no-key [ExchangeRate-API Open Access](https://open.er-api.com/) endpoint. Displays the exact local time of the most recent sync plus its live age (`(30s ago)`, `(2min ago)`, …) and provides a one-tap manual refresh button.
 - **CLI Ready**: Ships with `local.properties.example`, `run-me-to-build.ps1` and Gradle wrapper scripts so you can build, sign, and install from any terminal without opening Android Studio.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="images/main.png" alt="Main converter screen" width="240" />
+  &nbsp;
+  <img src="images/reorder.png" alt="Drag to re-order with dashed drop slot" width="240" />
+  &nbsp;
+  <img src="images/typing.png" alt="Comma-grouped amount editing" width="240" />
+  &nbsp;
+  <img src="images/search.png" alt="Searching and adding currencies" width="240" />
+</p>
+
+<p align="center">
+  <em>Main screen • live drag re-ordering with the dashed drop slot • comma-grouped input with keyboard • adding currencies from the bottom search field</em>
+</p>
 
 ---
 
@@ -33,7 +53,12 @@
 
 ```text
 FxPulse/
-├── logo.png                      # App brand logo
+├── images/
+│   ├── logo.png                  # App brand logo
+│   ├── main.png                  # Screenshot: main converter screen
+│   ├── reorder.png               # Screenshot: drag-to-reorder with dashed drop slot
+│   ├── typing.png                # Screenshot: comma-grouped amount editing
+│   └── search.png                # Screenshot: searching and adding currencies
 ├── app/
 │   ├── build.gradle.kts          # Module dependencies (Compose, Retrofit, Coroutines)
 │   ├── proguard-rules.pro        # R8/ProGuard keep rules for Retrofit/Gson
