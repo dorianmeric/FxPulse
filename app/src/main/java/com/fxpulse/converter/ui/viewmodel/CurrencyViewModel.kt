@@ -31,8 +31,8 @@ class CurrencyViewModel(
     )
     val uiState: StateFlow<CurrencyUiState> = _uiState.asStateFlow()
 
-    // Number formatter for displaying converted amounts with commas and up to 4 decimal places.
-    private val amountFormatter = DecimalFormat("#,##0.####")
+    // Number formatter for displaying converted amounts with commas and at most 2 decimal places.
+    private val amountFormatter = DecimalFormat("#,##0.##")
 
     init {
         // Trigger an initial live rate sync immediately when the screen loads.
@@ -95,6 +95,24 @@ class CurrencyViewModel(
                 baseAmountInput = formatForInput(newBaseAmount),
                 rates = reAnchoredRates
             )
+        }
+    }
+
+    /**
+     * Moves a currency within the active list so the user can re-order cards by dragging.
+     * Called repeatedly while a drag is in flight, which makes the list re-order live.
+     */
+    fun moveCurrency(fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val current = state.selectedCodes
+            if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) {
+                return@update state
+            }
+            val reordered = current.toMutableList().apply {
+                val moved = removeAt(fromIndex)
+                add(toIndex, moved)
+            }
+            state.copy(selectedCodes = reordered)
         }
     }
 
