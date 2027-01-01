@@ -56,7 +56,8 @@ data class AppSettings(
 ) {
     companion object {
         const val DEFAULT_FONT_SCALE = 1f
-        const val MIN_FONT_SCALE = 0.85f
-        const val MAX_FONT_SCALE = 1.4f
+        /** Slider range: 20% to 400% of the default text size. */
+        const val MIN_FONT_SCALE = 0.2f
+        const val MAX_FONT_SCALE = 4f
     }
 }

@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -103,6 +105,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -575,6 +578,11 @@ private fun SettingsDialog(
     val strings = LocalStrings.current
     var languageMenuOpen by remember { mutableStateOf(false) }
 
+    // Font size under the finger. Only committed to the app when the slider is released, so
+    // dragging does not re-scale (and flicker) the whole app on every pixel of movement.
+    var dragFontScale by remember { mutableFloatStateOf(settings.fontScale) }
+    LaunchedEffect(settings.fontScale) { dragFontScale = settings.fontScale }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -640,16 +648,31 @@ private fun SettingsDialog(
                     ) {
                         Text(strings.fontSize, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            text = "${(settings.fontScale * 100).roundToInt()}%",
+                            text = "${(dragFontScale * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = settings.fontScale,
-                        onValueChange = onFontScaleChange,
+                        value = dragFontScale,
+                        onValueChange = { dragFontScale = it },
+                        onValueChangeFinished = { onFontScaleChange(dragFontScale) },
                         valueRange = AppSettings.MIN_FONT_SCALE..AppSettings.MAX_FONT_SCALE
                     )
+                    // Live sample of the size currently under the finger. Scaled relative to the
+                    // committed app scale so it previews the exact result of releasing the slider.
+                    val density = LocalDensity.current
+                    val previewRatio = if (settings.fontScale > 0f) dragFontScale / settings.fontScale else 1f
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(density.density, density.fontScale * previewRatio)
+                    ) {
+                        Text(
+                            text = strings.unitRate.format("USD", "0.9431", "EUR"),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
                     Text(
                         text = strings.fontSizeHint,
                         style = MaterialTheme.typography.bodySmall,
