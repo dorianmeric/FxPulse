@@ -5,6 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -34,12 +38,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,8 +56,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -80,6 +89,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -87,9 +98,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -98,8 +112,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fxpulse.converter.R
 import com.fxpulse.converter.data.model.CurrencyCatalog
 import com.fxpulse.converter.data.model.CurrencyItem
+import com.fxpulse.converter.ui.viewmodel.AppSettings
+import com.fxpulse.converter.ui.viewmodel.CurrencyInfoDetail
 import com.fxpulse.converter.ui.viewmodel.CurrencyViewModel
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
  * Main (and only) screen of the FxPulse app.
@@ -113,6 +130,10 @@ fun CurrencyConverterScreen(
 ) {
     // Collect the latest immutable UI state reactively from the ViewModel.
     val uiState by viewModel.uiState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+
+    // Whether the settings panel is open.
+    var showSettings by remember { mutableStateOf(false) }
 
     // While the app is open (foreground), check once a minute and auto-refresh when the last
     // successful sync is more than an hour old. The check also runs right away on open/resume.
@@ -250,16 +271,17 @@ fun CurrencyConverterScreen(
                             Text(
                                 text = "FxPulse",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (refreshAgeLabel.isEmpty()) {
-                                    uiState.lastRefreshDisplay
-                                } else {
-                                    "${uiState.lastRefreshDisplay} ($refreshAgeLabel)"
-                                },
+                                text = "Last FX rate update: " +
+                                    refreshAgeLabel.ifEmpty { "not yet" },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -280,6 +302,12 @@ fun CurrencyConverterScreen(
                                 contentDescription = "Refresh live rates"
                             )
                         }
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
+                        )
                     }
                 }
             )
@@ -380,6 +408,7 @@ fun CurrencyConverterScreen(
                         isBase = true,
                         amountDisplay = uiState.baseAmountInput,
                         unitRateLabel = viewModel.getUnitRateLabel(uiState.baseCurrency),
+                        infoDetail = settings.infoDetail,
                         canRemove = true,
                         isDragging = false,
                         dragOffsetProvider = { 0f },
@@ -426,6 +455,7 @@ fun CurrencyConverterScreen(
                             isBase = false,
                             amountDisplay = viewModel.getFormattedConversion(code),
                             unitRateLabel = viewModel.getUnitRateLabel(code),
+                            infoDetail = settings.infoDetail,
                             canRemove = uiState.selectedCodes.size > 1,
                             isDragging = isDragging,
                             dragOffsetProvider = { if (isDragging) dragOffsetY.floatValue else 0f },
@@ -439,20 +469,14 @@ fun CurrencyConverterScreen(
                     }
                 }
 
-                // Summary header (bottom) showing how many currencies are actively converting.
+                // Hint row above the search field.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Active Currencies (${uiState.selectedCodes.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                        fontWeight = FontWeight.SemiBold
-                    )
                     Text(
                         text = "Tap to set base • drag to reorder",
                         style = MaterialTheme.typography.labelSmall,
@@ -473,7 +497,7 @@ fun CurrencyConverterScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 12.dp),
-                placeholder = { Text("Search country or ISO code (e.g., Japan, SGD)") },
+                placeholder = { Text("Add new currency here") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.searchQuery.isNotEmpty() || isSearchExpanded) {
@@ -492,6 +516,183 @@ fun CurrencyConverterScreen(
             )
         }
     }
+
+    if (showSettings) {
+        SettingsDialog(
+            settings = settings,
+            onDarkThemeChange = viewModel::updateDarkTheme,
+            onFontScaleChange = viewModel::updateFontScale,
+            onInfoDetailChange = viewModel::updateInfoDetail,
+            onDismiss = { showSettings = false }
+        )
+    }
+}
+
+private const val REPO_URL = "https://github.com/dorianmeric/FxPulse"
+
+/**
+ * Full-screen settings panel: theme, font size, currency info level and an about section.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsDialog(
+    settings: AppSettings,
+    onDarkThemeChange: (Boolean) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
+    onInfoDetailChange: (CurrencyInfoDetail) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        title = { Text("Settings") },
+                        navigationIcon = {
+                            IconButton(onClick = onDismiss) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back"
+                                )
+                            }
+                        }
+                    )
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    SectionTitle("Appearance")
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dark theme", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = when (settings.darkTheme) {
+                                    null -> "Following system"
+                                    true -> "On"
+                                    false -> "Off"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                            )
+                        }
+                        Switch(
+                            checked = settings.darkTheme ?: isSystemInDarkTheme(),
+                            onCheckedChange = onDarkThemeChange
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Font size", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "${(settings.fontScale * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = settings.fontScale,
+                        onValueChange = onFontScaleChange,
+                        valueRange = AppSettings.MIN_FONT_SCALE..AppSettings.MAX_FONT_SCALE
+                    )
+                    Text(
+                        text = "Scales all text in the app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+
+                    SectionTitle("Currency info")
+                    Text(
+                        text = "What to show under each ISO code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    listOf(
+                        CurrencyInfoDetail.NOTHING to "Nothing",
+                        CurrencyInfoDetail.COUNTRY to "Country",
+                        CurrencyInfoDetail.COUNTRY_AND_NAME to "Country and currency name"
+                    ).forEach { (option, label) ->
+                        val selected = settings.infoDetail == option
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onInfoDetailChange(option) }
+                                )
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+
+                    SectionTitle("About")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("FxPulse 1.0.0", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Free, open source currency converter. No ads, no trackers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val uriHandler = LocalUriHandler.current
+                    Text(
+                        text = REPO_URL,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable {
+                            runCatching { uriHandler.openUri(REPO_URL) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary
+    )
 }
 
 /**
@@ -546,6 +747,7 @@ private fun CurrencyConversionCard(
     isBase: Boolean,
     amountDisplay: String,
     unitRateLabel: String,
+    infoDetail: CurrencyInfoDetail = CurrencyInfoDetail.COUNTRY,
     canRemove: Boolean,
     isDragging: Boolean,
     dragOffsetProvider: () -> Float,
@@ -666,13 +868,32 @@ private fun CurrencyConversionCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = item.country,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    when (infoDetail) {
+                        CurrencyInfoDetail.NOTHING -> Unit
+                        CurrencyInfoDetail.COUNTRY -> Text(
+                            text = item.country,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        CurrencyInfoDetail.COUNTRY_AND_NAME -> {
+                            Text(
+                                text = item.country,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     Text(
                         text = unitRateLabel,
                         style = MaterialTheme.typography.labelSmall,

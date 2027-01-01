@@ -5,7 +5,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 // Brand palette matching the FxPulse navy & emerald geometric logo.
 val NavyPrimary = Color(0xFF0F2544)
@@ -44,17 +47,28 @@ private val DarkColorScheme = darkColorScheme(
 
 /**
  * Top-level Material 3 theme wrapper for FxPulse.
- * Automatically adapts between Light and Dark schemes based on system preference.
+ *
+ * @param darkTheme uses the dark scheme when true, the light scheme otherwise.
+ * @param fontScale multiplies every `sp` size in the app, which scales all text at once.
  */
 @Composable
 fun FxPulseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    fontScale: Float = 1f,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val deviceDensity = LocalDensity.current
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = deviceDensity.density,
+            fontScale = deviceDensity.fontScale * fontScale
+        )
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

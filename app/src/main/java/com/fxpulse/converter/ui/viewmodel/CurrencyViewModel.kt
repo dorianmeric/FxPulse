@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.fxpulse.converter.data.model.CurrencyCatalog
 import com.fxpulse.converter.data.repository.CurrencyRepository
 import com.fxpulse.converter.data.repository.RateCache
+import com.fxpulse.converter.data.repository.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +28,8 @@ import java.util.Locale
 class CurrencyViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: CurrencyRepository = CurrencyRepository(),
-    private val rateCache: RateCache = RateCache(application)
+    private val rateCache: RateCache = RateCache(application),
+    private val settingsStore: SettingsStore = SettingsStore(application)
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -42,6 +44,10 @@ class CurrencyViewModel @JvmOverloads constructor(
         )
     )
     val uiState: StateFlow<CurrencyUiState> = _uiState.asStateFlow()
+
+    // User preferences (theme, font size, currency info level), loaded from disk on start.
+    private val _settings = MutableStateFlow(settingsStore.load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     // Number formatter for displaying converted amounts with commas and at most 2 decimal places.
     private val amountFormatter = DecimalFormat("#,##0.##")
@@ -121,6 +127,31 @@ class CurrencyViewModel @JvmOverloads constructor(
 
     private fun formatTimestamp(millis: Long): String =
         SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(millis))
+
+    /**
+     * Explicit dark theme choice. Once set, the app no longer follows the system setting.
+     */
+    fun updateDarkTheme(enabled: Boolean) = updateSettings { it.copy(darkTheme = enabled) }
+
+    /**
+     * Changes the global text size multiplier.
+     */
+    fun updateFontScale(scale: Float) = updateSettings {
+        it.copy(fontScale = scale.coerceIn(AppSettings.MIN_FONT_SCALE, AppSettings.MAX_FONT_SCALE))
+    }
+
+    /**
+     * Changes how much currency info is shown under each ISO code.
+     */
+    fun updateInfoDetail(detail: CurrencyInfoDetail) = updateSettings { it.copy(infoDetail = detail) }
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        _settings.update { current ->
+            val updated = transform(current)
+            settingsStore.save(updated)
+            updated
+        }
+    }
 
     /**
      * Updates the user's search query for filtering currencies by country name or ISO code.
