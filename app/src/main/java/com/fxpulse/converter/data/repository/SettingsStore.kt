@@ -1,6 +1,7 @@
 package com.fxpulse.converter.data.repository
 
 import android.content.Context
+import com.fxpulse.converter.ui.viewmodel.AppLanguage
 import com.fxpulse.converter.ui.viewmodel.AppSettings
 import com.fxpulse.converter.ui.viewmodel.CurrencyInfoDetail
 
@@ -24,10 +25,13 @@ class SettingsStore(context: Context) {
             CurrencyInfoDetail.valueOf(prefs.getString(KEY_INFO_DETAIL, null).orEmpty())
         }.getOrDefault(CurrencyInfoDetail.COUNTRY)
 
+        val language = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, null))
+
         return AppSettings(
             darkTheme = darkTheme,
             fontScale = fontScale,
-            infoDetail = infoDetail
+            infoDetail = infoDetail,
+            language = language
         )
     }
 
@@ -41,6 +45,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_DARK_THEME, darkTheme)
             .putFloat(KEY_FONT_SCALE, settings.fontScale)
             .putString(KEY_INFO_DETAIL, settings.infoDetail.name)
+            .putString(KEY_LANGUAGE, settings.language.code)
             .apply()
     }
 
@@ -49,6 +54,7 @@ class SettingsStore(context: Context) {
         const val KEY_DARK_THEME = "dark_theme"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_INFO_DETAIL = "info_detail"
+        const val KEY_LANGUAGE = "language"
         const val THEME_UNSET = -1
         const val THEME_LIGHT = 0
         const val THEME_DARK = 1

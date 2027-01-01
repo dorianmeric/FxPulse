@@ -6,16 +6,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.fxpulse.converter.ui.localization.LocalStrings
+import com.fxpulse.converter.ui.localization.Translations
 import com.fxpulse.converter.ui.screens.CurrencyConverterScreen
 import com.fxpulse.converter.ui.theme.FxPulseTheme
+import com.fxpulse.converter.ui.viewmodel.AppLanguage
 import com.fxpulse.converter.ui.viewmodel.CurrencyViewModel
 
 /**
  * Single-activity host for the FxPulse Jetpack Compose UI.
  * Enables edge-to-edge rendering and mounts [CurrencyConverterScreen] inside [FxPulseTheme],
- * applying the user's theme and font size preferences.
+ * applying the user's language, theme and font size preferences.
  */
 class MainActivity : ComponentActivity() {
 
@@ -26,11 +32,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings by viewModel.settings.collectAsState()
-            FxPulseTheme(
-                darkTheme = settings.darkTheme ?: isSystemInDarkTheme(),
-                fontScale = settings.fontScale
+            val strings = Translations.forLanguage(settings.language)
+            val layoutDirection =
+                if (settings.language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+            CompositionLocalProvider(
+                LocalStrings provides strings,
+                LocalLayoutDirection provides layoutDirection
             ) {
-                CurrencyConverterScreen(viewModel = viewModel)
+                FxPulseTheme(
+                    darkTheme = settings.darkTheme ?: isSystemInDarkTheme(),
+                    fontScale = settings.fontScale
+                ) {
+                    CurrencyConverterScreen(viewModel = viewModel)
+                }
             }
         }
     }

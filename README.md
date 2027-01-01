@@ -43,7 +43,8 @@ No ads. No paywall. No account. MIT licensed.
 - **Drag to reorder.** Grab the handle. The list moves as you drag. A dashed slot shows where the row will land.
 - **Fast amount entry.** Commas while you type. Quick-set buttons for 1, 10, 100 and 1,000. Results rounded to 2 decimals.
 - **Search by country, name or ISO code.** 160+ currencies, from USD and EUR to KRW and THB.
-- **Small and private.** Around 1.3 MB. No ad SDKs, no analytics, no sign-up.
+- **20 languages, dark mode, adjustable text size.** Switch language, theme and font size in Settings.
+- **Small and private.** Around 1.4 MB. No ad SDKs, no analytics, no sign-up.
 
 ## Install
 

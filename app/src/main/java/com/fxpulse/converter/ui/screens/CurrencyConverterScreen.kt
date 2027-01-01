@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,10 +115,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fxpulse.converter.R
 import com.fxpulse.converter.data.model.CurrencyCatalog
 import com.fxpulse.converter.data.model.CurrencyItem
+import com.fxpulse.converter.ui.localization.AppStrings
+import com.fxpulse.converter.ui.localization.LocalStrings
+import com.fxpulse.converter.ui.viewmodel.AppLanguage
 import com.fxpulse.converter.ui.viewmodel.AppSettings
 import com.fxpulse.converter.ui.viewmodel.CurrencyInfoDetail
 import com.fxpulse.converter.ui.viewmodel.CurrencyViewModel
 import kotlinx.coroutines.delay
+import java.text.DecimalFormat
 import kotlin.math.roundToInt
 
 /**
@@ -131,9 +138,19 @@ fun CurrencyConverterScreen(
     // Collect the latest immutable UI state reactively from the ViewModel.
     val uiState by viewModel.uiState.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val strings = LocalStrings.current
+    val rateFormatter = remember { DecimalFormat("0.####") }
 
     // Whether the settings panel is open.
     var showSettings by remember { mutableStateOf(false) }
+
+    // Localised "1 USD = 0.9431 EUR" style label for a currency card.
+    fun unitRateLabel(code: String): String {
+        if (code == uiState.baseCurrency) return strings.baseCurrency
+        val rate = uiState.rates[code] ?: return strings.loadingRate
+        // Isolate the rate expression so right-to-left languages keep it in reading order.
+        return "\u2066" + strings.unitRate.format(uiState.baseCurrency, rateFormatter.format(rate), code) + "\u2069"
+    }
 
     // While the app is open (foreground), check once a minute and auto-refresh when the last
     // successful sync is more than an hour old. The check also runs right away on open/resume.
@@ -147,17 +164,20 @@ fun CurrencyConverterScreen(
         }
     }
 
-    // Relative age of the last successful refresh, re-computed every second, e.g. "30s ago".
-    val refreshAgeLabel by produceState(initialValue = "", key1 = uiState.lastRefreshMillis) {
+    // Milliseconds since the last successful refresh, re-computed every second.
+    val refreshAgeMillis by produceState(initialValue = -1L, key1 = uiState.lastRefreshMillis) {
         val refreshedAt = uiState.lastRefreshMillis
         if (refreshedAt == null) {
-            value = ""
+            value = -1L
             return@produceState
         }
         while (true) {
-            value = formatRefreshAge(System.currentTimeMillis() - refreshedAt)
+            value = System.currentTimeMillis() - refreshedAt
             delay(1_000L)
         }
+    }
+    val refreshAgeLabel = remember(refreshAgeMillis, strings) {
+        if (refreshAgeMillis < 0L) "" else formatRefreshAge(refreshAgeMillis, strings)
     }
 
     // Controls whether the full searchable currency picker list is expanded beneath the search bar.
@@ -276,8 +296,9 @@ fun CurrencyConverterScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Last FX rate update: " +
-                                    refreshAgeLabel.ifEmpty { "not yet" },
+                                text = strings.lastRateUpdate.format(
+                                    refreshAgeLabel.ifEmpty { strings.notYet }
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
                                 maxLines = 1,
@@ -299,14 +320,14 @@ fun CurrencyConverterScreen(
                         IconButton(onClick = { viewModel.refreshRates() }) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Refresh live rates"
+                                contentDescription = strings.refreshLiveRates
                             )
                         }
                     }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings"
+                            contentDescription = strings.settings
                         )
                     }
                 }
@@ -322,13 +343,20 @@ fun CurrencyConverterScreen(
                 .imePadding()
         ) {
             // Surface any network or API error banner cleanly without blocking conversions.
-            AnimatedVisibility(visible = uiState.errorMessage != null) {
+            val refreshError = uiState.refreshError
+            AnimatedVisibility(visible = refreshError != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val detail = refreshError?.detail ?: strings.connectionError
+                    val message = if (refreshError?.hasSavedRates == true) {
+                        strings.refreshFailedSaved.format(detail)
+                    } else {
+                        strings.refreshFailed.format(detail)
+                    }
                     Text(
-                        text = uiState.errorMessage.orEmpty(),
+                        text = message,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -374,7 +402,7 @@ fun CurrencyConverterScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Quick set",
+                        text = strings.quickSet,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
                         modifier = Modifier.align(Alignment.CenterVertically)
@@ -407,7 +435,7 @@ fun CurrencyConverterScreen(
                         item = baseItem,
                         isBase = true,
                         amountDisplay = uiState.baseAmountInput,
-                        unitRateLabel = viewModel.getUnitRateLabel(uiState.baseCurrency),
+                        unitRateLabel = unitRateLabel(uiState.baseCurrency),
                         infoDetail = settings.infoDetail,
                         canRemove = true,
                         isDragging = false,
@@ -454,7 +482,7 @@ fun CurrencyConverterScreen(
                             item = item,
                             isBase = false,
                             amountDisplay = viewModel.getFormattedConversion(code),
-                            unitRateLabel = viewModel.getUnitRateLabel(code),
+                            unitRateLabel = unitRateLabel(code),
                             infoDetail = settings.infoDetail,
                             canRemove = uiState.selectedCodes.size > 1,
                             isDragging = isDragging,
@@ -478,7 +506,7 @@ fun CurrencyConverterScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Tap to set base • drag to reorder",
+                        text = strings.hint,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                     )
@@ -497,7 +525,7 @@ fun CurrencyConverterScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 12.dp),
-                placeholder = { Text("Add new currency here") },
+                placeholder = { Text(strings.addNewCurrency) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.searchQuery.isNotEmpty() || isSearchExpanded) {
@@ -507,7 +535,7 @@ fun CurrencyConverterScreen(
                                 isSearchExpanded = false
                             }
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            Icon(Icons.Default.Close, contentDescription = strings.clearSearch)
                         }
                     }
                 },
@@ -523,6 +551,7 @@ fun CurrencyConverterScreen(
             onDarkThemeChange = viewModel::updateDarkTheme,
             onFontScaleChange = viewModel::updateFontScale,
             onInfoDetailChange = viewModel::updateInfoDetail,
+            onLanguageChange = viewModel::updateLanguage,
             onDismiss = { showSettings = false }
         )
     }
@@ -540,8 +569,12 @@ private fun SettingsDialog(
     onDarkThemeChange: (Boolean) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onInfoDetailChange: (CurrencyInfoDetail) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    var languageMenuOpen by remember { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -555,12 +588,12 @@ private fun SettingsDialog(
                             titleContentColor = MaterialTheme.colorScheme.onPrimary,
                             navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        title = { Text("Settings") },
+                        title = { Text(strings.settings) },
                         navigationIcon = {
                             IconButton(onClick = onDismiss) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back"
+                                    contentDescription = strings.back
                                 )
                             }
                         }
@@ -574,7 +607,7 @@ private fun SettingsDialog(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    SectionTitle("Appearance")
+                    SectionTitle(strings.appearance)
 
                     Row(
                         modifier = Modifier
@@ -583,16 +616,14 @@ private fun SettingsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Dark theme", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = when (settings.darkTheme) {
-                                    null -> "Following system"
-                                    true -> "On"
-                                    false -> "Off"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                            )
+                            Text(strings.darkTheme, style = MaterialTheme.typography.bodyLarge)
+                            if (settings.darkTheme == null) {
+                                Text(
+                                    text = strings.followingSystem,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                                )
+                            }
                         }
                         Switch(
                             checked = settings.darkTheme ?: isSystemInDarkTheme(),
@@ -607,7 +638,7 @@ private fun SettingsDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Font size", style = MaterialTheme.typography.bodyLarge)
+                        Text(strings.fontSize, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             text = "${(settings.fontScale * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
@@ -620,25 +651,67 @@ private fun SettingsDialog(
                         valueRange = AppSettings.MIN_FONT_SCALE..AppSettings.MAX_FONT_SCALE
                     )
                     Text(
-                        text = "Scales all text in the app.",
+                        text = strings.fontSizeHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
-                    SectionTitle("Currency info")
+                    SectionTitle(strings.language)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { languageMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = settings.language.nativeName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = languageMenuOpen,
+                            onDismissRequest = { languageMenuOpen = false }
+                        ) {
+                            AppLanguage.entries.forEach { language ->
+                                DropdownMenuItem(
+                                    text = { Text(language.nativeName) },
+                                    onClick = {
+                                        languageMenuOpen = false
+                                        onLanguageChange(language)
+                                    },
+                                    trailingIcon = {
+                                        if (language == settings.language) {
+                                            Icon(Icons.Default.Check, contentDescription = null)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+
+                    SectionTitle(strings.currencyInfo)
                     Text(
-                        text = "What to show under each ISO code.",
+                        text = strings.currencyInfoHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
 
                     listOf(
-                        CurrencyInfoDetail.NOTHING to "Nothing",
-                        CurrencyInfoDetail.COUNTRY to "Country",
-                        CurrencyInfoDetail.COUNTRY_AND_NAME to "Country and currency name"
+                        CurrencyInfoDetail.NOTHING to strings.infoNothing,
+                        CurrencyInfoDetail.COUNTRY to strings.infoCountry,
+                        CurrencyInfoDetail.COUNTRY_AND_NAME to strings.infoCountryAndName
                     ).forEach { (option, label) ->
                         val selected = settings.infoDetail == option
                         Row(
@@ -660,11 +733,11 @@ private fun SettingsDialog(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
-                    SectionTitle("About")
+                    SectionTitle(strings.about)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("FxPulse 1.0.0", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        text = "Free, open source currency converter. No ads, no trackers.",
+                        text = strings.aboutDescription,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                     )
@@ -729,9 +802,10 @@ private fun SearchCurrencyRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        val strings = LocalStrings.current
         Icon(
             imageVector = if (isSelected) Icons.Default.Check else Icons.Default.Add,
-            contentDescription = if (isSelected) "Selected" else "Add currency",
+            contentDescription = if (isSelected) strings.selected else strings.addCurrency,
             tint = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
         )
     }
@@ -760,6 +834,7 @@ private fun CurrencyConversionCard(
     onDragDelta: (Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val shape = RoundedCornerShape(16.dp)
     // Same stroke width for every card; only the colour marks the active base currency.
     val border = BorderStroke(
@@ -850,7 +925,7 @@ private fun CurrencyConversionCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.DragHandle,
-                            contentDescription = "Drag ${item.code} to reorder",
+                            contentDescription = LocalStrings.current.dragToReorder.format(item.code),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp)
                         )
@@ -929,7 +1004,11 @@ private fun CurrencyConversionCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = if (isBase) "Clear amount" else "Remove ${item.code}",
+                            contentDescription = if (isBase) {
+                                strings.clearAmount
+                            } else {
+                                strings.removeCurrency.format(item.code)
+                            },
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -1011,15 +1090,16 @@ private fun AmountInputField(
 }
 
 /**
- * Formats the age of the last refresh using only its highest unit: seconds, minutes, hours or days.
+ * Formats the age of the last refresh using only its highest unit (seconds, minutes, hours or days)
+ * in the active language.
  */
-private fun formatRefreshAge(ageMillis: Long): String {
+private fun formatRefreshAge(ageMillis: Long, strings: AppStrings): String {
     val totalSeconds = ageMillis.coerceAtLeast(0L) / 1000L
     return when {
-        totalSeconds < 60L -> "${totalSeconds}s ago"
-        totalSeconds < 3600L -> "${totalSeconds / 60L}min ago"
-        totalSeconds < 86_400L -> "${totalSeconds / 3600L}h ago"
-        else -> "${totalSeconds / 86_400L}d ago"
+        totalSeconds < 60L -> strings.agoSeconds.format(totalSeconds)
+        totalSeconds < 3600L -> strings.agoMinutes.format(totalSeconds / 60L)
+        totalSeconds < 86_400L -> strings.agoHours.format(totalSeconds / 3600L)
+        else -> strings.agoDays.format(totalSeconds / 86_400L)
     }
 }
 

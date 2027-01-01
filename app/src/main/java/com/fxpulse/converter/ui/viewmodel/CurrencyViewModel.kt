@@ -16,9 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Holds and manages all UI state for the multi-currency converter screen.
@@ -103,7 +100,6 @@ class CurrencyViewModel @JvmOverloads constructor(
             state.copy(
                 allCurrencies = mergedCatalog,
                 rates = restoredRates,
-                lastRefreshDisplay = "Updated ${formatTimestamp(snapshot.savedAtMillis)}",
                 lastRefreshMillis = snapshot.savedAtMillis
             )
         }
@@ -125,9 +121,6 @@ class CurrencyViewModel @JvmOverloads constructor(
         return rates.mapValues { (_, rate) -> rate / factor }
     }
 
-    private fun formatTimestamp(millis: Long): String =
-        SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(millis))
-
     /**
      * Explicit dark theme choice. Once set, the app no longer follows the system setting.
      */
@@ -144,6 +137,11 @@ class CurrencyViewModel @JvmOverloads constructor(
      * Changes how much currency info is shown under each ISO code.
      */
     fun updateInfoDetail(detail: CurrencyInfoDetail) = updateSettings { it.copy(infoDetail = detail) }
+
+    /**
+     * Changes the UI language.
+     */
+    fun updateLanguage(language: AppLanguage) = updateSettings { it.copy(language = language) }
 
     private fun updateSettings(transform: (AppSettings) -> AppSettings) {
         _settings.update { current ->
@@ -269,7 +267,7 @@ class CurrencyViewModel @JvmOverloads constructor(
     private fun refreshRates(silent: Boolean) {
         val requestedBase = _uiState.value.baseCurrency
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, refreshError = null) }
 
             val result = repository.fetchRates(requestedBase)
             result.onSuccess { response ->
@@ -293,26 +291,23 @@ class CurrencyViewModel @JvmOverloads constructor(
                     state.copy(
                         allCurrencies = mergedCatalog,
                         rates = ratesForCurrentBase.ifEmpty { state.rates },
-                        lastRefreshDisplay = "Updated ${formatTimestamp(refreshedAt)}",
                         lastRefreshMillis = refreshedAt,
                         isLoading = false,
-                        errorMessage = null
+                        refreshError = null
                     )
                 }
             }.onFailure { throwable ->
                 // Keep the last good rates and only surface the error for user-triggered refreshes.
                 _uiState.update { state ->
-                    val hasRates = state.rates.isNotEmpty()
                     state.copy(
                         isLoading = false,
-                        errorMessage = if (silent) {
-                            state.errorMessage
+                        refreshError = if (silent) {
+                            state.refreshError
                         } else {
-                            buildString {
-                                append("Refresh failed: ")
-                                append(throwable.localizedMessage ?: "Check internet connection")
-                                if (hasRates) append(" \u2014 showing last saved rates")
-                            }
+                            RefreshError(
+                                detail = throwable.localizedMessage,
+                                hasSavedRates = state.rates.isNotEmpty()
+                            )
                         }
                     )
                 }
@@ -328,17 +323,6 @@ class CurrencyViewModel @JvmOverloads constructor(
         val rate = if (targetCode == state.baseCurrency) 1.0 else (state.rates[targetCode] ?: return "—")
         val converted = state.parsedBaseAmount * rate
         return amountFormatter.format(converted)
-    }
-
-    /**
-     * Returns a concise unit rate string such as "1 USD = 1.3421 SGD".
-     */
-    fun getUnitRateLabel(targetCode: String): String {
-        val state = _uiState.value
-        if (targetCode == state.baseCurrency) return "Base currency"
-        val rate = state.rates[targetCode] ?: return "Loading rate..."
-        val formatted = DecimalFormat("0.####").format(rate)
-        return "1 ${state.baseCurrency} = $formatted $targetCode"
     }
 
     /**
