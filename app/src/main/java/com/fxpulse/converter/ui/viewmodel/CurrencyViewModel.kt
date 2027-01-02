@@ -130,7 +130,7 @@ class CurrencyViewModel @JvmOverloads constructor(
      * Changes the global text size multiplier.
      */
     fun updateFontScale(scale: Float) = updateSettings {
-        it.copy(fontScale = scale.coerceIn(AppSettings.MIN_FONT_SCALE, AppSettings.MAX_FONT_SCALE))
+        it.copy(fontScale = AppSettings.snapFontScale(scale))
     }
 
     /**

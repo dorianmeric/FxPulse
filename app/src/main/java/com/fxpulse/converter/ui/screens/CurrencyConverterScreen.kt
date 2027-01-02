@@ -578,8 +578,8 @@ private fun SettingsDialog(
     val strings = LocalStrings.current
     var languageMenuOpen by remember { mutableStateOf(false) }
 
-    // Font size under the finger. Only committed to the app when the slider is released, so
-    // dragging does not re-scale (and flicker) the whole app on every pixel of movement.
+    // Font size under the finger, snapped to 10% steps. Only committed to the app when the slider
+    // is released, so dragging does not re-scale (and flicker) the whole app on every movement.
     var dragFontScale by remember { mutableFloatStateOf(settings.fontScale) }
     LaunchedEffect(settings.fontScale) { dragFontScale = settings.fontScale }
 
@@ -587,6 +587,15 @@ private fun SettingsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // A Dialog is its own window and gets the system density, not the app-wide font scale
+        // provided by FxPulseTheme, so apply the committed scale here explicitly.
+        val dialogDensity = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = dialogDensity.density,
+                fontScale = dialogDensity.fontScale * settings.fontScale
+            )
+        ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(
                 topBar = {
@@ -613,7 +622,8 @@ private fun SettingsDialog(
                         .fillMaxSize()
                         .padding(innerPadding)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        // Keeps the slider thumb clear of the system back-gesture edge when set to 20%.
+                        .padding(horizontal = 26.dp, vertical = 12.dp)
                 ) {
                     SectionTitle(strings.appearance)
 
@@ -655,7 +665,7 @@ private fun SettingsDialog(
                     }
                     Slider(
                         value = dragFontScale,
-                        onValueChange = { dragFontScale = it },
+                        onValueChange = { dragFontScale = AppSettings.snapFontScale(it) },
                         onValueChangeFinished = { onFontScaleChange(dragFontScale) },
                         valueRange = AppSettings.MIN_FONT_SCALE..AppSettings.MAX_FONT_SCALE
                     )
@@ -777,6 +787,7 @@ private fun SettingsDialog(
                     )
                 }
             }
+        }
         }
     }
 }

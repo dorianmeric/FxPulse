@@ -19,8 +19,9 @@ class SettingsStore(context: Context) {
             THEME_DARK -> true
             else -> null
         }
-        val fontScale = prefs.getFloat(KEY_FONT_SCALE, AppSettings.DEFAULT_FONT_SCALE)
-            .coerceIn(AppSettings.MIN_FONT_SCALE, AppSettings.MAX_FONT_SCALE)
+        val fontScale = AppSettings.snapFontScale(
+            prefs.getFloat(KEY_FONT_SCALE, AppSettings.DEFAULT_FONT_SCALE)
+        )
         val infoDetail = runCatching {
             CurrencyInfoDetail.valueOf(prefs.getString(KEY_INFO_DETAIL, null).orEmpty())
         }.getOrDefault(CurrencyInfoDetail.COUNTRY)

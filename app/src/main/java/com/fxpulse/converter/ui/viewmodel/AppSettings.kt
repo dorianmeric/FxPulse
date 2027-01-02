@@ -1,5 +1,7 @@
 package com.fxpulse.converter.ui.viewmodel
 
+import kotlin.math.roundToInt
+
 /**
  * How much currency metadata is shown under each ISO code on the currency cards.
  */
@@ -56,8 +58,15 @@ data class AppSettings(
 ) {
     companion object {
         const val DEFAULT_FONT_SCALE = 1f
-        /** Slider range: 20% to 400% of the default text size. */
+        /** Slider range: 20% to 400% of the default text size, in 10% steps. */
         const val MIN_FONT_SCALE = 0.2f
         const val MAX_FONT_SCALE = 4f
+        const val FONT_SCALE_STEP = 0.1f
+
+        /** Rounds [value] to the nearest 10% step and keeps it inside the allowed range. */
+        fun snapFontScale(value: Float): Float {
+            val snapped = (value / FONT_SCALE_STEP).roundToInt() * FONT_SCALE_STEP
+            return snapped.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
+        }
     }
 }
