@@ -8,6 +8,7 @@ import kotlin.math.roundToInt
 enum class CurrencyInfoDetail {
     NOTHING,
     COUNTRY,
+    CURRENCY_NAME,
     COUNTRY_AND_NAME
 }
 

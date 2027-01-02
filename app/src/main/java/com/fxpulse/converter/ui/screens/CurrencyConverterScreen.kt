@@ -744,6 +744,7 @@ private fun SettingsDialog(
                     listOf(
                         CurrencyInfoDetail.NOTHING to strings.infoNothing,
                         CurrencyInfoDetail.COUNTRY to strings.infoCountry,
+                        CurrencyInfoDetail.CURRENCY_NAME to strings.infoCurrencyName,
                         CurrencyInfoDetail.COUNTRY_AND_NAME to strings.infoCountryAndName
                     ).forEach { (option, label) ->
                         val selected = settings.infoDetail == option
@@ -981,6 +982,13 @@ private fun CurrencyConversionCard(
                         CurrencyInfoDetail.NOTHING -> Unit
                         CurrencyInfoDetail.COUNTRY -> Text(
                             text = item.country,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        CurrencyInfoDetail.CURRENCY_NAME -> Text(
+                            text = item.name,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                             maxLines = 1,
